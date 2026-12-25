@@ -8,6 +8,7 @@
 #endif
 
 #include "hub75.hpp"
+#include "fractal_tree.hpp"
 
 // Panel/pin/color/rotation configuration - see include/hub75.hpp for field docs.
 // Matches a single generic 64x64 panel wired to GPIO 0-13.
@@ -24,9 +25,9 @@ constexpr Hub75Config panel_cfg{
         .scan_mode = 32,                          // 0: try to automatically deduce scan_mode - <value>: take value as scan_mode
         .panel_chip = Hub75PanelChip::GENERIC,    // mainly used for initialisation sequence but also for panel specific characteristics
         .inverted_stb = false,                    // inverted pin signal for strobe (latch) pin
-        .sm_clockdiv_factor = 1.0f,               // the driver is fast - to prevent flicker or ghosting it might be worth a try to reduce state machine speed
-        .base_latch_ns = 180,                     // wait time in nano-seconds to stabilise latch
-        .base_addr_ns = 260,                      // wait time in nano-seconds to stabilise row addressing
+        .sm_clockdiv_factor = 2.0f,               // the driver is fast - to prevent flicker or ghosting it might be worth a try to reduce state machine speed
+        .base_latch_ns = 120,                     // wait time in nano-seconds to stabilise latch
+        .base_addr_ns = 200,                      // wait time in nano-seconds to stabilise row addressing
         .panel_gain = 100                         // gain percentage - at the moment for ICND2153 and FM6363 panels only
     },
     .screen = {
@@ -56,42 +57,6 @@ using Panel = Hub75Driver<panel_cfg>;
 
 // Large fixed-size buffers - must have static storage duration, not live on the stack.
 static Panel driver;
-
-// Example images. All four are included unconditionally; demo_image() below picks the
-// one matching Panel's actual size via if constexpr, so the other three are never referenced
-// and the compiler discards them (each is `static`, internal linkage, unused).
-#include "taylor_swift_128x64.h"
-#include "taylor_swift_96x48.h"
-#include "taylor_swift_64x128.h"
-#include "taylor_swift_64x64.h"
-#include "matreshka_32x16.h"
-
-const uint8_t *demo_image()
-{
-    if constexpr (Panel::SCREEN_WIDTH == 128 && Panel::SCREEN_HEIGHT == 64)
-        return taylor_swift_128x64;
-    else if constexpr (Panel::SCREEN_WIDTH == 96 && Panel::SCREEN_HEIGHT == 48)
-        return taylor_swift_96x48;
-    else if constexpr (Panel::SCREEN_WIDTH == 64 && Panel::SCREEN_HEIGHT == 128)
-        return taylor_swift_64x128;
-    else if constexpr (Panel::SCREEN_WIDTH == 64 && Panel::SCREEN_HEIGHT == 64)
-        return taylor_swift_64x64;
-    else
-        return matreshka_32x16;
-}
-
-// Example effects
-#include "antialiased_line.hpp"
-#include "bouncing_balls.hpp"
-#include "rotator.hpp"
-#include "analog_clock.hpp"
-#include "fire_effect.hpp"
-#include "hue_value_spectrum.hpp"
-#include "pixel_fill.hpp"
-#include "grey_scale_stripes.hpp"
-#include "rectangle.hpp"
-
-static int demo_index = -1; ///< Example selector (-1 for auto-cycle)
 
 // Perform initialisation
 int pico_led_init(void)
@@ -138,20 +103,6 @@ int led_init(void)
     return PICO_OK;
 }
 
-/**
- * @brief Cycle through all examples
- *
- * @param t pointer to repeating timer
- * @return true
- */
-bool skip_to_next_demo(__unused struct repeating_timer *t)
-{
-    if (++demo_index > 6)
-    {
-        demo_index = 0; // Cycle through all examples
-    }
-    return true;
-}
 
 /**
  * @brief Secondary core entry point.
@@ -202,38 +153,8 @@ int main()
 {
     initialize();
 
-    // The following examples are animated. In the update function the color of the modified image data is ramped up to 10 bits and the image data is interwoven.
-
     // Create bouncing balls using pico_graphics functionality
-    static BouncingBalls<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> bouncingBalls(10);
-
-    // Create rotating antialiased line using pico_graphics functionality
-    static Rotator<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> rotator;
-
-    // Create analog clock using pico_graphics functionality
-    static AnalogClock<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> analogClock;
-
-    // Create fire effect using pico_graphics functionality
-    static FireEffect<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> fireEffect;
-
-    static HueValueSpectrum<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> hueValueSpectrum;
-
-    static PixelFill<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> pixelFill;
-
-    // Pico RAM is finite - due to your configuration of panel_cfg (dimensions, bitplanes,
-    // balanced_light_output and separate_cie_channels) you have to select just a selection of demos!
-
-    // static GreyScaleStripes<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> greyScaleStripes;
-
-    // static Rectangle<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT> rectangle;
-
-    // Cycle through the examples - move to next example every 15 seconds
-    struct repeating_timer timer;
-    if (demo_index < 0)
-    {
-        demo_index = 0;
-        add_repeating_timer_ms(-15.0 / 1.0 * 1000.0, skip_to_next_demo, NULL, &timer);
-    }
+    static FractalTree<Panel::SCREEN_WIDTH, Panel::SCREEN_HEIGHT,  6> fractal_tree(M_PI/5, 0.3, 0.8);
 
     // The Hub75 driver is constantly running on core 1 with a frequency usually much higher than 200Hz.
     // CPU load (on core 1) is low due to DMA and PIO usage.
@@ -254,70 +175,7 @@ int main()
 
     while (true)
     {
-        if (demo_index == 0)
-        {
-            // Image data is in r8, g8, b8 format
-            bouncingBalls.bounce();
-            driver.update(&bouncingBalls);
-        }
-        else if (demo_index == 1)
-        {
-            // Image data is in r8, g8, b8 format
-            fireEffect.burn();
-            driver.update(&fireEffect);
-        }
-        else if (demo_index == 2)
-        {
-            // Taylor Swift - image data is in b8, g8, r8 format
-            // By iHeartRadioCA, CC BY 3.0, https://commons.wikimedia.org/w/index.php?curid=137551448
-            driver.update_bgr(demo_image());
-        }
-        else if (demo_index == 3)
-        {
-            rotator.draw();
-            driver.update(&rotator);
-        }
-        else if (demo_index == 4)
-        {
-            analogClock.draw();
-            driver.update(&analogClock);
-        }
-        else if (demo_index == 5)
-        {
-            // Image data is in r8, g8, b8 format
-            hueValueSpectrum.drawShades();
-            driver.update(&hueValueSpectrum);
-        }
-        else if (demo_index == 6)
-        {
-            // Image data is in r8, g8, b8 format
-            pixelFill.fill();
-            driver.update(&pixelFill);
-        }
-        // else if (demo_index == 7)
-        // {
-        //     greyScaleStripes.drawStripes();
-        //     driver.update(&greyScaleStripes);
-        // }
-        // else if (demo_index == 8)
-        // {
-        //     rectangle.draw();
-        //     driver.update(&rectangle);
-        // }
-
-        // matrix panel brightness will vary when you uncomment the following api call
-        // driver.setIntensity(intensity, false);
-
-        // Update intensity for next loop
-        intensity += step;
-        if (intensity >= 1.0f)
-        {
-            step = -step;
-        }
-        else if (intensity <= 0.0f)
-        {
-            step = -step;
-        }
+        driver.update(&fractal_tree);
         sleep_until(next_frame);
         next_frame = delayed_by_ms(next_frame, (uint32_t)frame_delay_ms);
     }
