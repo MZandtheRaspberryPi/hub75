@@ -105,7 +105,9 @@ static inline void icnd2153_row_program_init(
     sm_config_set_out_shift(&c, true, false, 32);
 
     // MOV Y, STATUS: all ones while IRQ flag 2 is set (pixel SM waits in "irq wait 2").
-    sm_config_set_mov_status(&c, STATUS_IRQ_SET, 2);
+    #if PICO_PIO_VERSION > 0 // STATUS_IRQ_SET does not exist on RP2040
+     sm_config_set_mov_status(&c, STATUS_IRQ_SET, 2);
+    #endif
 
     pio_sm_init(pio, sm, offset, &c);
 

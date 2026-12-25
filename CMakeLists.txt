@@ -46,11 +46,18 @@ add_library(hub75 STATIC)
 
 target_sources(hub75 PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}/src/hub75.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/src/icnd2153.cpp
-        ${CMAKE_CURRENT_LIST_DIR}/src/fm6363.cpp
         ${CMAKE_CURRENT_LIST_DIR}/src/rul6024.cpp
         ${CMAKE_CURRENT_LIST_DIR}/src/fm6126a.cpp
 )
+
+# The ICND2153 and FM6363 drivers need PIO version 1 (RP2350), so skip them on RP2040 boards (pico, pico_w).
+if(NOT PICO_PLATFORM STREQUAL "rp2040")
+    target_sources(hub75 PRIVATE
+            ${CMAKE_CURRENT_LIST_DIR}/src/icnd2153.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/src/fm6363.cpp
+    )
+endif()
+
 
 target_link_libraries(hub75 PUBLIC
         pico_stdlib
@@ -115,6 +122,8 @@ print_size_info(hub75_demo)
 
 
 # Add dual-panel demo executable - two independent Hub75Driver instances, see hub75_demo_dual.cpp for details.
+# Skipped on RP2040 boards (pico, pico_w): it does not fit into their RAM.
+if(NOT PICO_PLATFORM STREQUAL "rp2040")
 add_executable(hub75_demo_dual hub75_demo_dual.cpp)
 
 pico_set_program_name(hub75_demo_dual "hub75_demo_dual")
@@ -138,4 +147,5 @@ target_include_directories(hub75_demo_dual PRIVATE
 
 pico_add_extra_outputs(hub75_demo_dual)
 print_size_info(hub75_demo_dual)
+endif()
 
